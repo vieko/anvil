@@ -131,8 +131,7 @@ interface SessionRuntime {
  * skills, prompt templates, context files, settings, or credentials. Settings
  * are in memory: compaction off (an overflow fails the dispatch and the gate
  * and ladder decide, rather than summarizing gate errors away), cache warming
- * off (its refresh usage would bypass the turn accounting below), install
- * telemetry off.
+ * off (its refresh usage would bypass the turn accounting below).
  *
  * Model overlay coupling: the session sends requests with the exact Model
  * object it was given, which is how {@link withGatewayCompat}'s clone reaches
@@ -247,7 +246,6 @@ export class PiAgent implements Agent {
 			compaction: { enabled: false },
 			retry: { ...(this.options.retry ?? DEFAULT_RETRY_POLICY) },
 			cacheWarming: "off",
-			enableInstallTelemetry: false,
 		});
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,

@@ -146,7 +146,7 @@ gate. What the substrate gives anvil now:
   tool at call time.
 - **Hermetic** sessions: no discovery of host extensions, skills, prompt
   templates, context files, `~/.pi` settings or credentials. Settings are in
-  memory (compaction off, cache warming off, install telemetry off); provider
+  memory (compaction off, cache warming off); provider
   keys come from the environment through an empty in-memory credential store.
   Transcripts persist as JSONL under the user-level state dir (`SessionManager`).
 - anvil owns its `read`/`edit`/`write`/`bash` tools (SDK custom tools, pi's

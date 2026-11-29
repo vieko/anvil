@@ -684,7 +684,7 @@ describe("PiAgent.dispatch", () => {
 			}
 		});
 
-		it("runs with compaction, cache warming, and install telemetry off", async () => {
+		it("runs with compaction and cache warming off", async () => {
 			faux.setResponses([fauxAssistantMessage("done")]);
 			const agent = new PiAgent({ env, modelRuntime, resolveModel: () => model, systemPrompt: "test" });
 
@@ -693,7 +693,6 @@ describe("PiAgent.dispatch", () => {
 			const settings = lastCreated().options.settingsManager;
 			expect(settings?.getCompactionEnabled()).toBe(false);
 			expect(settings?.getCacheWarmingMode()).toBe("off");
-			expect(settings?.getEnableInstallTelemetry()).toBe(false);
 		});
 	});
 });
