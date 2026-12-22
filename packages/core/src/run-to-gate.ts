@@ -247,7 +247,7 @@ export async function runToGate(
 		const current = beginAttempt(attempts, attempt, config);
 		await record("running", attempt, config);
 		const dispatch = await agent.dispatch({
-			prompt,
+			prompt: withWorkspaceRules(prompt, workspace.agentRules),
 			config,
 			resume: sessionId,
 			signal: options.signal,
@@ -459,6 +459,17 @@ function sumUsage(attempts: AttemptRecord[]): TokenUsage | undefined {
 	const costs = withUsage.map((a) => a.usage?.cost).filter((c): c is number => c !== undefined);
 	if (costs.length > 0) total.cost = costs.reduce((sum, c) => sum + c, 0);
 	return total;
+}
+
+/**
+ * Append the workspace's rules to a prompt. A guard void is terminal and costs
+ * the whole attempt, so the agent is told the fences before it works instead of
+ * finding them by voiding the run. Appended at dispatch, on the first prompt and
+ * on every retry, so the outcome text itself (and its hash) stays the caller's.
+ */
+export function withWorkspaceRules(prompt: string, rules: readonly string[] | undefined): string {
+	if (!rules || rules.length === 0) return prompt;
+	return `${prompt}\n\n## Workspace rules\n\n${rules.map((r) => `- ${r}`).join("\n")}`;
 }
 
 /** Paths listed in a scope void; a merge can put thousands of files outside the scope. */

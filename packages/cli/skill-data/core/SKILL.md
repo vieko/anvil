@@ -76,6 +76,10 @@ a command, not a sentence:
   "done" also means "still typechecks".
 - **Boundaries** — which paths the agent may touch. `--scope <glob>` voids the
   run on any edit outside them; `--contract` freezes files it must not edit.
+  anvil tells the agent both in its prompt, with the consequence, so the spec
+  does not need to repeat them. Keep the spec inside the scope: when the spec
+  asks for a change outside it (docs, a changelog), the agent follows the
+  scope and leaves that part undone.
 
 anvil owns the rest of the contract for you: the **iteration policy** (escalate
 the model/effort each retry, feeding the gate's errors back) and the **stop

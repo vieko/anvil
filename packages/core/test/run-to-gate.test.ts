@@ -278,6 +278,55 @@ describe("runToGate", () => {
 		expect(res.gateCommands).toBeUndefined(); // the gate never ran -- no provenance to report
 	});
 
+	it("appends the workspace's rules to the first prompt and to every retry prompt", async () => {
+		const prompts: string[] = [];
+		const agent: Agent = {
+			async dispatch(d) {
+				prompts.push(d.prompt);
+				return { text: "attempt", sessionId: "s1" };
+			},
+		};
+		let verifyCalls = 0;
+		const gate: Gate = {
+			async verify(): Promise<GateResult> {
+				verifyCalls++;
+				return verifyCalls < 2
+					? { passed: false, errors: "boom", commands: [] }
+					: { passed: true, errors: "", commands: [] };
+			},
+		};
+		const ws: Workspace = {
+			...fakeWorkspace(),
+			agentRules: ["Change only paths that match: `src/**`.", "Do not merge."],
+		};
+		const res = await runToGate(
+			{ id: "rules", prompt: "do the work" },
+			{ agent, workspace: ws, gate, persist: recordingPersister() },
+		);
+		expect(res.passed).toBe(true);
+		expect(prompts).toHaveLength(2);
+		const rules = "\n\n## Workspace rules\n\n- Change only paths that match: `src/**`.\n- Do not merge.";
+		expect(prompts[0]).toBe(`do the work${rules}`); // the outcome text is untouched, the rules follow it
+		expect(prompts[1]).toContain("boom"); // the retry prompt, with the gate errors...
+		expect(prompts[1].endsWith(rules)).toBe(true); // ...and the same rules, once
+		expect(prompts[1].split("## Workspace rules")).toHaveLength(2);
+	});
+
+	it("leaves the prompt as is when the workspace states no rules", async () => {
+		const prompts: string[] = [];
+		const agent: Agent = {
+			async dispatch(d) {
+				prompts.push(d.prompt);
+				return { text: "done", usage: { input: 1, output: 1, cacheRead: 0 } };
+			},
+		};
+		await runToGate(
+			{ id: "no-rules", prompt: "do the work" },
+			{ agent, workspace: fakeWorkspace(), gate: passingGate, persist: recordingPersister() },
+		);
+		expect(prompts).toEqual(["do the work"]);
+	});
+
 	it("binds a pass to the fork SHA and the commit the gate passed, on the result and the record", async () => {
 		const records: RunRecord[] = [];
 		const persist: StatePersister = {
