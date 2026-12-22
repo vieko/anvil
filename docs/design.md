@@ -153,6 +153,9 @@ gate. What the substrate gives anvil now:
   memory (compaction off, cache warming off); provider
   keys come from the environment through an empty in-memory credential store.
   Transcripts persist as JSONL under the user-level state dir (`SessionManager`).
+  The one part of the system prompt anvil does not write is the SDK's `model`
+  section (pi 1.9+), which names the model a request goes to and follows a
+  model switch on the ladder.
 - anvil owns its `read`/`edit`/`write`/`bash` tools (SDK custom tools, pi's
   built-ins off) and its exec env (`NodeExecEnv`: bounded combined output,
   Result-typed failures); pi's exported local shell operations supply process-

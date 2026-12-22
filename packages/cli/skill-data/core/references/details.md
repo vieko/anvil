@@ -69,22 +69,25 @@ script directly (`--verify "<pm> run test:unit"`) or pass an explicit
 Each failed attempt strengthens the (model, effort) pair, so a too-weak base
 does not simply loop until the cap:
 
-- a **weak base** (sonnet / haiku / sol / luna / ...) jumps to high effort,
-  then switches to the strong tier (opus), then climbs opus effort:
-  `low -> high -> opus@high -> opus@xhigh -> opus@max`.
+- a **weak base** (sonnet / haiku / sol / luna / ...) gets one retry on itself
+  at a higher effort (a base below `high` jumps to `high`; a base at `high`
+  climbs one level), then switches to the strong tier (fable) and climbs
+  fable's effort:
+  `sonnet@high -> sonnet@xhigh -> fable@high -> fable@xhigh -> fable@max`.
 - a **strong base** (opus / fable / astra) climbs effort only — no model
   switch: `fable@high -> fable@xhigh -> fable@max`.
 
-With the default cap of 3 attempts, a weak base reaches opus by the final one.
-Set the base with `--model` and `--effort`; the climb is automatic. The default
-base is `sonnet` at `high` effort, so the default ladder is
-`sonnet@high -> opus@high -> opus@xhigh`.
+With the default cap of 3 attempts, a weak base at `high` reaches fable on the
+final one. Set the base with `--model` and `--effort`; the climb is automatic.
+The default base is `sonnet` at `high` effort, so the default ladder is
+`sonnet@high -> sonnet@xhigh -> fable@high`.
 
 ## Model aliases
 
 `haiku` / `sonnet` / `opus` / `fable` resolve to current Anthropic models
-(`opus` is Claude Opus 5.5, the default strong tier; `fable` is an opt-in
-strong base), `astra` to GPT-6.2 Astra (an opt-in strong base for jobs that want
+(`sonnet` is Claude Sonnet 5.6; `fable` is Claude Fable 5.2, the default strong
+tier; `opus` is Claude Opus 5.6, an opt-in strong base), `astra` to GPT-6.3
+Astra (an opt-in strong base for jobs that want
 1M+ context or OpenAI's strengths), `sol` to GPT-6.2 Sol (sonnet's price on
 OpenAI's route), and `luna` / `terra` / `glm` to budget-tier OpenAI/Z.ai
 models, all through the Vercel AI Gateway (one key, `AI_GATEWAY_API_KEY`). Or

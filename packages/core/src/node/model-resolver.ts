@@ -32,19 +32,19 @@ export interface ModelResolverOptions {
  */
 export const DEFAULT_MODEL_ALIASES: Record<string, string> = {
 	haiku: "vercel-ai-gateway:anthropic/claude-haiku-5.5",
-	sonnet: "vercel-ai-gateway:anthropic/claude-sonnet-5",
-	opus: "vercel-ai-gateway:anthropic/claude-opus-5.5",
+	sonnet: "vercel-ai-gateway:anthropic/claude-sonnet-5.6",
+	opus: "vercel-ai-gateway:anthropic/claude-opus-5.6",
 	fable: "vercel-ai-gateway:anthropic/claude-fable-5.2",
 	luna: "vercel-ai-gateway:openai/gpt-6-luna",
-	// Same rung price as sonnet-5; unlike sonnet through the gateway it does not
-	// drop edit tool bodies in transit (`edits: [{}]`).
+	// Same rung price as sonnet. Sonnet 5 through the gateway dropped edit tool
+	// bodies in transit (`edits: [{}]`); sol does not.
 	sol: "vercel-ai-gateway:openai/gpt-6.2-sol",
 	terra: "vercel-ai-gateway:openai/gpt-6.1-terra",
 	glm: "vercel-ai-gateway:zai/glm-5.3",
 	// Opt-in strong base (1M+ context, OpenAI's strengths); not the default strong
-	// tier: its cache-read rate is 2x opus-5.5's, and cache reads are ~98% of the
+	// tier: its cache-read rate is 2x opus's, and cache reads are ~98% of the
 	// strong rung's spend.
-	astra: "vercel-ai-gateway:openai/gpt-6.2-astra",
+	astra: "vercel-ai-gateway:openai/gpt-6.3-astra",
 };
 
 /**
@@ -98,8 +98,11 @@ function resolveOne(name: string, aliases: Record<string, string | Model<any>>, 
 /** Models that verify per-turn effort changes through the gateway (see {@link withGatewayCompat}). */
 const MID_CONVO_EFFORT_MODELS = new Set([
 	"anthropic/claude-haiku-5.5",
+	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.6",
 	"anthropic/claude-opus-5",
 	"anthropic/claude-opus-5.5",
+	"anthropic/claude-opus-5.6",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5.2",
 ]);
@@ -113,13 +116,16 @@ const MID_CONVO_SYSTEM_MODELS = new Set([
 	"anthropic/claude-fable-5",
 	"anthropic/claude-fable-5.1",
 	"anthropic/claude-fable-5.2",
+	"anthropic/claude-sonnet-5.5",
+	"anthropic/claude-sonnet-5.6",
 	"anthropic/claude-opus-4.8",
 	"anthropic/claude-opus-5",
 	"anthropic/claude-opus-5.5",
+	"anthropic/claude-opus-5.6",
 ]);
 
 /** The `openai/*` gateway models that get a thinking overlay on top of the routing pin (see {@link withGatewayCompat}). */
-const ASTRA_GATEWAY_IDS = new Set(["openai/gpt-6-astra", "openai/gpt-6.2-astra"]);
+const ASTRA_GATEWAY_IDS = new Set(["openai/gpt-6-astra", "openai/gpt-6.2-astra", "openai/gpt-6.3-astra"]);
 
 /** Astra's full effort map; pi's catalog entry names only `xhigh`. */
 const ASTRA_THINKING_LEVELS: ThinkingLevelMap = {
@@ -141,8 +147,9 @@ const ASTRA_THINKING_LEVELS: ThinkingLevelMap = {
  * `anthropic`, `bedrock`, `claudeaws`, or `vertexAnthropic`, and a run that
  * silently moves backends pays a full-prefix cache rewrite at 1h write rates
  * and loses the beta-header guarantees below. An unattended golem is better
- * served by a loud provider error the retry policy can handle. Haiku 5.5,
- * Opus 5, Opus 5.5 and Fable 5.1 additionally get `supportsMidConvoEffort`, which is what
+ * served by a loud provider error the retry policy can handle. The models in
+ * `MID_CONVO_EFFORT_MODELS` (the ones whose native entry has the flag)
+ * additionally get `supportsMidConvoEffort`, which is what
  * makes the escalation ladder's effort climb safe on one resumed session (per-turn
  * effort persisted, effort-only system messages rebuilt on replay, stale
  * signed-thinking prefixes dropped instead of 400ing). pi-ai's catalog enables
@@ -166,7 +173,7 @@ const ASTRA_THINKING_LEVELS: ThinkingLevelMap = {
  *
  * Every `openai/*` model is fenced to OpenAI's route the same way (`only`, not
  * `order`), so sol / luna / terra / astra never silently move to another
- * backend mid-run. GPT-6 and GPT-6.2 Astra additionally get `forceAdaptiveThinking`
+ * backend mid-run. The Astra models (GPT-6, 6.2, 6.3) additionally get `forceAdaptiveThinking`
  * plus the full `low..max` level map: on the gateway pi only sends
  * `output_config.effort` for these models under adaptive thinking, and only the
  * levels the map names are selectable (the catalog names just `xhigh`).
