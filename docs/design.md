@@ -103,6 +103,10 @@ reliability properties:
 - the loop **always terminates** (attempt cap).
 - each retry **climbs the escalation ladder** (monotonic strengthening) and
   feeds the gate's errors back as the next outcome.
+- the workspace's **rules** (how anvil uses git, the frozen contract files, the
+  scope) are appended to every prompt, so the agent knows the fences before it
+  works. The rules only inform; the guards enforce, and a rule the agent
+  ignores still voids the run.
 - an **inconclusive gate** (flake / env failure) is re-verified in place: same
   attempt, same rung, no re-dispatch, no error feedback. It never consumes an
   attempt or climbs the ladder; past a small re-verify budget the run is voided

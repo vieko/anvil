@@ -363,6 +363,8 @@ describe("WorktreeWorkspace (real git)", () => {
 			expect(fenced.agentRules[1]).toContain("the run is void");
 			expect(fenced.agentRules[2]).toContain("`src/**`, `test/**`");
 			expect(fenced.agentRules[2]).toContain("the run is void");
+			// Side effects of commands (a lockfile, a generated file) void the run like an edit does.
+			expect(fenced.agentRules[2]).toContain("Files that your commands create or change count too");
 		} finally {
 			await plain.cleanup();
 			await fenced.cleanup();

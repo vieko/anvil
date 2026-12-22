@@ -248,7 +248,7 @@ export class WorktreeWorkspace implements Workspace {
 		}
 		if (this.scopeGlobs.length > 0) {
 			rules.push(
-				`Change only paths that match: ${list(this.scopeGlobs)}. If any other path changes, the run is void, so do not tidy, reformat, or fix files outside them.`,
+				`Change only paths that match: ${list(this.scopeGlobs)}. If any other path changes, the run is void, so do not tidy, reformat, or fix files outside them. Files that your commands create or change count too: before you finish, run \`git status\` and undo every change outside these paths.`,
 			);
 		}
 		return rules;
