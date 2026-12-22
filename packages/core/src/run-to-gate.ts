@@ -306,8 +306,7 @@ export async function runToGate(
 		// (the motivating case: an agent asked to change one route reaching into another).
 		const scope = await workspace.assertScope?.();
 		if (scope) {
-			const paths = scope.outside.map((p) => `  ${p}`).join("\n");
-			lastErrors = `anvil: the agent modified ${scope.outside.length} file(s) outside --scope; the run is void.\n\n${paths}`;
+			lastErrors = describeScopeVoid(scope);
 			finishAttempt(current, "void", lastErrors);
 			await record("failed", attempt, config);
 			return {
@@ -336,10 +335,31 @@ export async function runToGate(
 		gateCommands = result.commands.map((c) => c.cmd);
 
 		if (result.passed) {
+			// The contract again, after the gate: gate commands run in the workspace
+			// (and anything the agent left running still could), so the commit must
+			// hold the contract the gate was seeded with. Same void as before the gate.
+			const contractAfterGate = await workspace.assertContract?.();
+			if (contractAfterGate) {
+				lastErrors = `anvil: the contract (${contractAfterGate.path}) changed while the gate ran; the run is void.\n\n${contractAfterGate.diff}`;
+				finishAttempt(current, "void", lastErrors);
+				await record("failed", attempt, config);
+				return {
+					outcomeId: outcome.id,
+					passed: false,
+					baseline,
+					attempts: attempt + 1,
+					finalConfig: config,
+					errors: lastErrors,
+					gateCommands,
+					timeline: attempts,
+					usage: sumUsage(attempts),
+				};
+			}
 			await workspace.commit(`anvil: ${outcome.id}`);
 			// The commit the gate passed: the one anvil just made, or the agent's own
-			// when it committed its work and left nothing for anvil to commit.
-			const commit = (await workspace.head?.()) ?? undefined;
+			// when it committed its work and left nothing for anvil to commit. Absent
+			// when the work is not fully committed (a failed commit names no commit).
+			const commit = (await workspace.committedHead?.()) ?? undefined;
 			finishAttempt(current, "passed", undefined);
 			await record("passed", attempt, config, { errors: undefined, commit });
 			return {
@@ -439,6 +459,20 @@ function sumUsage(attempts: AttemptRecord[]): TokenUsage | undefined {
 	const costs = withUsage.map((a) => a.usage?.cost).filter((c): c is number => c !== undefined);
 	if (costs.length > 0) total.cost = costs.reduce((sum, c) => sum + c, 0);
 	return total;
+}
+
+/** Paths listed in a scope void; a merge can put thousands of files outside the scope. */
+const MAX_SCOPE_PATHS = 50;
+
+/** The void text for a scope-guard result: what was outside, or that the guard could not judge. */
+function describeScopeVoid(scope: { outside: string[]; note?: string }): string {
+	const head =
+		scope.outside.length > 0
+			? `anvil: the agent modified ${scope.outside.length} file(s) outside --scope; the run is void.`
+			: "anvil: the --scope guard could not read the changes in the workspace; the run is void.";
+	const shown = scope.outside.slice(0, MAX_SCOPE_PATHS).map((p) => `  ${p}`);
+	if (scope.outside.length > MAX_SCOPE_PATHS) shown.push(`  ... and ${scope.outside.length - MAX_SCOPE_PATHS} more`);
+	return [head, ...(scope.note ? [scope.note] : []), ...(shown.length > 0 ? ["", ...shown] : [])].join("\n");
 }
 
 /** Outcome-driven retry prompt: fix the root cause, do not work around the checks. */

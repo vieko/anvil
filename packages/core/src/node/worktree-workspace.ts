@@ -164,7 +164,7 @@ export class WorktreeWorkspace implements Workspace {
 				(cmd, o) => this.exec(cmd, o),
 				this.gitIdentity,
 			);
-			const seeded = await this.head();
+			const seeded = await this.revParseHead();
 			if (!seeded) throw new Error("anvil: could not resolve the worktree HEAD after seeding the contract");
 			this.baseSha = seeded;
 		}
@@ -231,8 +231,18 @@ export class WorktreeWorkspace implements Workspace {
 		return this.seededContract;
 	}
 
-	/** The current HEAD SHA, or null when git cannot resolve it. */
-	async head(): Promise<string | null> {
+	/**
+	 * The commit that holds exactly the worktree's current content: HEAD when
+	 * nothing is uncommitted, else null (also null when git cannot answer). So a
+	 * commit that failed is never reported as the commit of the work.
+	 */
+	async committedHead(): Promise<string | null> {
+		const status = await this.exec("git status --porcelain");
+		if (status.exitCode !== 0 || status.stdout.trim() !== "") return null;
+		return this.revParseHead();
+	}
+
+	private async revParseHead(): Promise<string | null> {
 		const res = await this.exec("git rev-parse HEAD");
 		return res.exitCode === 0 ? parseSha(res.stdout) : null;
 	}
@@ -261,29 +271,40 @@ export class WorktreeWorkspace implements Workspace {
 	 * when every change is in scope (or no scope was set). The seeded contract is
 	 * committed into the base, so it never appears here -- only the agent's own
 	 * edits are scoped, whether it left them uncommitted or committed them itself.
+	 * Fails closed: when git cannot list the changes, the result is a violation
+	 * with a note, never null.
 	 */
-	async assertScope(): Promise<{ outside: string[] } | null> {
+	async assertScope(): Promise<{ outside: string[]; note?: string } | null> {
 		if (this.scopeGlobs.length === 0) return null;
 		const changed = await this.changedPaths();
-		const outside = changed.filter((p) => !this.scopeGlobs.some((g) => matchesGlob(g, p)));
-		return outside.length > 0 ? { outside } : null;
+		if (!changed.ok) return { outside: [], note: changed.error };
+		const outside = changed.paths.filter((p) => !this.scopeGlobs.some((g) => matchesGlob(g, p)));
+		if (outside.length === 0) return null;
+		// A merge brings in every file the other side changed; say so, because the
+		// path list alone reads as if the agent edited them all.
+		const merges = await this.exec(`git rev-list --merges --max-count=1 ${this.baseSha}..HEAD`);
+		const merged = merges.exitCode === 0 && merges.stdout.trim() !== "";
+		return merged
+			? { outside, note: "The agent merged other commits into the worktree; the files they changed count." }
+			: { outside };
 	}
 
 	/**
 	 * Every path touched in the worktree since the base (modified, added, deleted,
 	 * renamed, untracked). `git status` lists what is uncommitted; the diff against
-	 * the base SHA adds what the agent committed itself (#72).
+	 * the base SHA adds what the agent committed itself (#72). Either command
+	 * failing is an error, not an empty list. `core.quotePath=false` keeps
+	 * non-ASCII paths literal, so they match the scope globs.
 	 */
-	private async changedPaths(): Promise<string[]> {
+	private async changedPaths(): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
 		const paths = new Set<string>();
-		const committed = await this.exec(`git diff --name-only --no-renames ${this.baseSha}`);
-		if (committed.exitCode === 0) {
-			for (const line of committed.stdout.split("\n")) {
-				if (line.trim() !== "") paths.add(unquoteGitPath(line));
-			}
+		const committed = await this.exec(`git -c core.quotePath=false diff --name-only --no-renames ${this.baseSha}`);
+		if (committed.exitCode !== 0) return { ok: false, error: gitFailure("git diff", committed) };
+		for (const line of committed.stdout.split("\n")) {
+			if (line.trim() !== "") paths.add(unquoteGitPath(line));
 		}
-		const res = await this.exec("git status --porcelain");
-		if (res.exitCode !== 0) return [...paths];
+		const res = await this.exec("git -c core.quotePath=false status --porcelain");
+		if (res.exitCode !== 0) return { ok: false, error: gitFailure("git status", res) };
 		for (const line of res.stdout.split("\n")) {
 			if (line.trim() === "") continue;
 			const body = line.slice(3); // strip the "XY " status prefix
@@ -295,7 +316,7 @@ export class WorktreeWorkspace implements Workspace {
 				paths.add(unquoteGitPath(body));
 			}
 		}
-		return [...paths];
+		return { ok: true, paths: [...paths] };
 	}
 
 	async cleanup(): Promise<void> {
@@ -406,6 +427,12 @@ async function seedContract(
 		}
 	}
 	return seeded;
+}
+
+/** One line naming a git command that failed, for a guard's "could not judge" note. */
+function gitFailure(what: string, res: ExecResult): string {
+	const firstLine = (res.stderr || res.stdout).trim().split("\n")[0] ?? "";
+	return `${what} failed (exit ${res.exitCode})${firstLine ? `: ${firstLine}` : ""}`;
 }
 
 /** sha256 (hex) of a file's bytes, or null when it is missing or unreadable. */

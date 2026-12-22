@@ -146,14 +146,18 @@ export interface Workspace {
 	readonly branch?: string;
 	/**
 	 * The commit the workspace was cut from, before anvil seeded anything. With
-	 * {@link head} it binds a verdict to exact commits: what the work started
-	 * from and what the gate passed. Optional, like {@link branch}.
+	 * {@link committedHead} it binds a verdict to exact commits: what the work
+	 * started from and what the gate passed. Optional, like {@link branch}.
 	 */
 	readonly forkSha?: string;
 	/** The contract files seeded and frozen in this workspace (see `--contract`); empty or absent when none. */
 	readonly contract?: readonly ContractFile[];
-	/** The workspace's current commit, or null when it cannot be resolved. */
-	head?(): Promise<string | null>;
+	/**
+	 * The commit that holds exactly the workspace's current content: its HEAD when
+	 * nothing is uncommitted, else null (also null when it cannot be resolved). A
+	 * failed commit therefore names no commit, rather than one without the work.
+	 */
+	committedHead?(): Promise<string | null>;
 	exec(command: string, opts?: ExecOptions): Promise<ExecResult>;
 	/** Read a UTF-8 text file relative to {@link cwd}. Returns null when missing or unreadable. */
 	readText(path: string): Promise<string | null>;
@@ -173,9 +177,12 @@ export interface Workspace {
 	 * that fall OUTSIDE the configured scope globs, or null when every change is in
 	 * scope (or no scope was set). The mirror of {@link assertContract} -- the
 	 * contract = files the agent must NOT touch; scope = the only files it MAY touch. The
-	 * engine treats a non-empty result as a terminal, non-pass failure.
+	 * engine treats any non-null result as a terminal, non-pass failure: an empty
+	 * `outside` with a `note` means the guard could not read the changes at all, and
+	 * a guard that cannot judge must not let the run pass. `note` is one line of
+	 * context for the reader of the void.
 	 */
-	assertScope?(): Promise<{ outside: string[] } | null>;
+	assertScope?(): Promise<{ outside: string[]; note?: string } | null>;
 	cleanup(): Promise<void>;
 }
 

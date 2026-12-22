@@ -108,8 +108,9 @@ Before the agent's first turn, anvil prepares the fresh worktree:
 - **Contracts** (`--contract <file>`, repeatable) are copied in and committed
   into the worktree base, then frozen: if the agent modifies or deletes one the
   run is voided terminally (never retried, never a pass). anvil hashes each file
-  at seed time and compares the file's content after the agent's turn, so an
-  edit the agent commits itself is caught too. The immutable gate
+  at seed time and compares the file's content after the agent's turn and again
+  after a green gate, so an edit the agent commits itself is caught too. The
+  immutable gate
   behind the red-green pattern -- a green run provably satisfied a test the
   agent could not touch.
 - **Scope** (`--scope <glob>`, repeatable) bounds which paths the agent may
@@ -121,7 +122,10 @@ Before the agent's first turn, anvil prepares the fresh worktree:
   Reach for it when the gate can't fully encode the contract -- it caps the
   blast radius so an agent can't quietly "fix" an unrelated, already-correct
   file in a way the gate doesn't catch (the failure mode that motivated it: a
-  worked agent downgrading a route's auth that the structural gate accepted).
+  worked agent downgrading a route's auth that the structural gate accepted). If
+  the agent merges other commits into the worktree, the files they changed
+  count as changes, so tell it in the spec not to merge or rebase. If git cannot
+  list the changes at all, the run is voided rather than passed.
 
 ## Worktrees: inspect, merge, clean up
 
@@ -199,8 +203,9 @@ instead of re-reading the diff:
 - `contract` / `scope` -- true when that guard was enforced. Since any violation
   voids the run, on a pass they also mean the guard *held*.
 - `forkSha` / `commit` -- the commit the worktree was cut from, and the commit
-  the gate passed (`commit` is absent unless `passed`). Merge `commit`, not the
-  branch name: a branch can move after the run.
+  the gate passed. `commit` is absent unless `passed`, and also when the work
+  could not be fully committed (anvil then warns on stderr). Merge `commit`, not
+  the branch name: a branch can move after the run.
 - `outcomeSha256` -- sha256 of the outcome text. For a spec file it equals
   `shasum -a 256 <spec>`.
 - `contractFiles` -- `[{ path, sha256 }]` for each seeded contract, hashed at

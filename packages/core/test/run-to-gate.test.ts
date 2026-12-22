@@ -295,7 +295,7 @@ describe("runToGate", () => {
 			...base,
 			forkSha: "f".repeat(40),
 			// HEAD moves only when the run commits, so the SHA read after the pass is the judged one.
-			async head() {
+			async committedHead() {
 				return base.committed.length > 0 ? "c".repeat(40) : "f".repeat(40);
 			},
 		};
@@ -319,6 +319,25 @@ describe("runToGate", () => {
 		);
 		expect(fail.passed).toBe(false);
 		expect(fail.commit).toBeUndefined();
+
+		// A commit step that left work uncommitted names no commit: the pass stands,
+		// but the result must not point at a commit that lacks the work.
+		const dirty: Workspace = {
+			...fakeWorkspace(),
+			forkSha: "f".repeat(40),
+			async commit() {
+				return false;
+			},
+			async committedHead() {
+				return null;
+			},
+		};
+		const uncommitted = await runToGate(
+			{ id: "bind-dirty", prompt: "p" },
+			{ agent, workspace: dirty, gate: passingGate, persist: recordingPersister() },
+		);
+		expect(uncommitted.passed).toBe(true);
+		expect(uncommitted.commit).toBeUndefined();
 
 		// A workspace that cannot name commits (a fake, a non-git backend) still passes.
 		const plain = await runToGate(
@@ -770,6 +789,74 @@ describe("runToGate", () => {
 		expect(verified).toBe(false); // the gate never ran
 		expect(ws.committed).toEqual([]); // nothing committed
 		expect(persist.states).toContain("failed");
+	});
+
+	it("voids when the scope guard cannot judge, and caps a long path list with its note", async () => {
+		const agent: Agent = {
+			async dispatch() {
+				return { text: "done", usage: { input: 1, output: 1, cacheRead: 0 } };
+			},
+		};
+		const run = (scope: { outside: string[]; note?: string }) => {
+			const ws: Workspace = {
+				...fakeWorkspace(),
+				async assertScope() {
+					return scope;
+				},
+			};
+			return runToGate(
+				{ id: "s", prompt: "p" },
+				{ agent, workspace: ws, gate: passingGate, persist: recordingPersister() },
+			);
+		};
+
+		// No paths and a note: git could not list the changes. That is a void, never a pass.
+		const blind = await run({ outside: [], note: "git diff failed (exit 128): not a git repository" });
+		expect(blind.passed).toBe(false);
+		expect(blind.errors).toContain("could not read the changes");
+		expect(blind.errors).toContain("not a git repository");
+
+		// A merge puts many files outside the scope: the note explains, the list is capped.
+		const many = Array.from({ length: 60 }, (_, i) => `upstream/file-${i}.ts`);
+		const merged = await run({ outside: many, note: "The agent merged other commits into the worktree." });
+		expect(merged.passed).toBe(false);
+		expect(merged.errors).toContain("modified 60 file(s) outside --scope");
+		expect(merged.errors).toContain("The agent merged other commits");
+		expect(merged.errors).toContain("upstream/file-49.ts");
+		expect(merged.errors).not.toContain("upstream/file-50.ts");
+		expect(merged.errors).toContain("... and 10 more");
+	});
+
+	it("voids when the contract changes while the gate runs, after a green gate and before the commit", async () => {
+		const agent: Agent = {
+			async dispatch() {
+				return { text: "done", usage: { input: 1, output: 1, cacheRead: 0 } };
+			},
+		};
+		let gateRan = false;
+		const gate: Gate = {
+			async verify(): Promise<GateResult> {
+				gateRan = true;
+				return { passed: true, errors: "", commands: [cmd("npm test", true)] };
+			},
+		};
+		const ws = fakeWorkspace();
+		const lateEditWs: Workspace = {
+			...ws,
+			// Intact before the gate, changed once the gate has run.
+			async assertContract() {
+				return gateRan ? { path: "contract.test.ts", diff: "-x\n+y" } : null;
+			},
+		};
+		const persist = recordingPersister();
+		const res = await runToGate({ id: "late", prompt: "p" }, { agent, workspace: lateEditWs, gate, persist });
+		expect(res.passed).toBe(false);
+		expect(res.attempts).toBe(1); // terminal, never retried
+		expect(res.errors).toContain("changed while the gate ran");
+		expect(res.gateCommands).toEqual(["npm test"]); // the gate did run
+		expect(res.commit).toBeUndefined();
+		expect(ws.committed).toEqual([]); // nothing committed
+		expect(persist.states.at(-1)).toBe("failed");
 	});
 });
 

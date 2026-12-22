@@ -148,7 +148,7 @@ instead of re-reading the diff:
   "finalEffort": "high",
   "branch": "anvil/parser-tests/lz4k9",
   "forkSha": "9c1d...",        // the commit the worktree was cut from
-  "commit": "4be7...",         // the commit the gate passed (absent unless passed)
+  "commit": "4be7...",         // the commit the gate passed (absent unless passed and fully committed)
   "outcomeSha256": "148d...",  // sha256 of the outcome text (for a spec file: shasum -a 256 <spec>)
   "gate": { "commands": ["tsc --noEmit", "npm test"], "source": "explicit", "timeoutMs": 120000 },
   "contract": true,  // a contract was enforced (and, since a violation voids the run, held)

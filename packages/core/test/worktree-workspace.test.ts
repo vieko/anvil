@@ -168,14 +168,16 @@ describe("WorktreeWorkspace (real git)", () => {
 			expect(ws.contract).toEqual([
 				{ path: "contract.test.ts", sha256: createHash("sha256").update(content).digest("hex") },
 			]);
-			const seeded = await ws.head();
+			const seeded = await ws.committedHead();
 			expect(seeded).toMatch(/^[0-9a-f]{40}$/);
 			expect(seeded).not.toBe(forkSha);
 
+			// Uncommitted work: no commit holds the worktree's content, so none is named.
 			await writeFile(join(ws.cwd, "new.txt"), "data\n");
+			expect(await ws.committedHead()).toBeNull();
 			expect(await ws.commit("anvil: work")).toBe(true);
 			const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ws.cwd, encoding: "utf8" }).trim();
-			expect(await ws.head()).toBe(head);
+			expect(await ws.committedHead()).toBe(head);
 			expect(head).not.toBe(seeded);
 		} finally {
 			await ws.cleanup();
@@ -271,6 +273,71 @@ describe("WorktreeWorkspace (real git)", () => {
 			execFileSync("git", ["commit", "-am", "agent: out of scope"], { cwd: ws.cwd, stdio: "pipe" });
 			expect((await ws.exec("git status --porcelain")).stdout.trim()).toBe("");
 			expect((await ws.assertScope())?.outside).toEqual(["README.md"]);
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
+	it("matches committed paths with spaces and non-ASCII names against --scope exactly", async () => {
+		await mkdir(join(repoRoot, "src"), { recursive: true });
+		await writeFile(join(repoRoot, "src", "a.ts"), "export const a = 1;\n");
+		git(["add", "-A"]);
+		git(["commit", "-m", "seed src"]);
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b11c", scopeGlobs: ["src/**"] });
+		try {
+			// in scope, committed and untracked: neither name may read as outside
+			await writeFile(join(ws.cwd, "src", "caf\u00e9 notes.ts"), "export const c = 1;\n");
+			execFileSync("git", ["add", "-A"], { cwd: ws.cwd, stdio: "pipe" });
+			execFileSync("git", ["commit", "-m", "agent: in scope"], { cwd: ws.cwd, stdio: "pipe" });
+			await writeFile(join(ws.cwd, "src", "na\u00efve file.ts"), "export const n = 1;\n");
+			expect(await ws.assertScope()).toBeNull();
+
+			// out of scope: named exactly, committed or untracked
+			await writeFile(join(ws.cwd, "r\u00e9sum\u00e9 draft.md"), "x\n");
+			execFileSync("git", ["add", "-A"], { cwd: ws.cwd, stdio: "pipe" });
+			execFileSync("git", ["commit", "-m", "agent: out of scope"], { cwd: ws.cwd, stdio: "pipe" });
+			await writeFile(join(ws.cwd, "top level \u00fc.md"), "x\n");
+			const violation = await ws.assertScope();
+			expect(violation?.outside.sort()).toEqual(["r\u00e9sum\u00e9 draft.md", "top level \u00fc.md"]);
+			expect(violation?.note).toBeUndefined();
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
+	it("notes a merge when the agent merged other commits into a scoped worktree", async () => {
+		await mkdir(join(repoRoot, "src"), { recursive: true });
+		await writeFile(join(repoRoot, "src", "a.ts"), "export const a = 1;\n");
+		git(["add", "-A"]);
+		git(["commit", "-m", "seed src"]);
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b11d", scopeGlobs: ["src/**"] });
+		try {
+			// main moves on after the fork; the agent merges it in
+			await writeFile(join(repoRoot, "UPSTREAM.md"), "new upstream file\n");
+			git(["add", "-A"]);
+			git(["commit", "-m", "upstream change"]);
+			await writeFile(join(ws.cwd, "src", "a.ts"), "export const a = 2;\n");
+			execFileSync("git", ["commit", "-am", "agent: work"], { cwd: ws.cwd, stdio: "pipe" });
+			execFileSync("git", ["merge", "--no-edit", "main"], { cwd: ws.cwd, stdio: "pipe" });
+			const violation = await ws.assertScope();
+			expect(violation?.outside).toEqual(["UPSTREAM.md"]);
+			expect(violation?.note).toContain("merged other commits");
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
+	it("fails closed when git cannot list the changes in a scoped worktree", async () => {
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b11e", scopeGlobs: ["src/**"] });
+		try {
+			// The agent has a shell: it can break the worktree's link to the repo.
+			await rm(join(ws.cwd, ".git"));
+			const violation = await ws.assertScope();
+			expect(violation).not.toBeNull();
+			expect(violation?.outside).toEqual([]);
+			expect(violation?.note).toContain("git diff failed");
+			// and no commit is named for a worktree git cannot read
+			expect(await ws.committedHead()).toBeNull();
 		} finally {
 			await ws.cleanup();
 		}

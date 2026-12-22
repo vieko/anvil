@@ -66,6 +66,15 @@ export async function executeRun(
 		);
 	}
 
+	// A pass names its commit. When the workspace can name commits (it has a fork
+	// SHA) and names none, the work is not fully committed on the branch: say so,
+	// because the branch then does not hold what the gate passed.
+	if (result.passed && deps.workspace.forkSha && !result.commit) {
+		io.err(
+			"anvil: the gate passed, but the work is not fully committed in the worktree; the branch does not hold what the gate passed",
+		);
+	}
+
 	// Machine-readable mode: a single JSON object on stdout, regardless of verdict,
 	// so an agent/script caller can assess the outcome without scraping prose.
 	//

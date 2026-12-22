@@ -170,7 +170,7 @@ describe("executeRun", () => {
 				...fakeWorkspace(),
 				forkSha: "f".repeat(40),
 				contract: [{ path: "contract.test.ts", sha256: "a".repeat(64) }],
-				async head() {
+				async committedHead() {
 					return "c".repeat(40);
 				},
 			};
@@ -193,6 +193,28 @@ describe("executeRun", () => {
 		const failed = await run(false);
 		expect(failed).toMatchObject({ passed: false, forkSha: "f".repeat(40), contractFiles: [expect.anything()] });
 		expect(failed).not.toHaveProperty("commit");
+	});
+
+	it("warns when a pass names no commit although the workspace can name commits", async () => {
+		const err: string[] = [];
+		const out: string[] = [];
+		const io: Io = { out: (l) => out.push(l), err: (l) => err.push(l) };
+		const ws: Workspace = {
+			...fakeWorkspace(),
+			forkSha: "f".repeat(40),
+			async committedHead() {
+				return null; // the work is not fully committed
+			},
+		};
+		const code = await executeRun(
+			{ id: "feat", prompt: "p" },
+			opts({ json: true }),
+			{ agent: fakeAgent(), workspace: ws, gate: gate(true), persist: new MemoryStatePersister() },
+			io,
+		);
+		expect(code).toBe(0); // the gate still has the only vote on "done"
+		expect(JSON.parse(out[0])).not.toHaveProperty("commit");
+		expect(err.join("\n")).toContain("not fully committed");
 	});
 
 	it("appends the final config and the cumulative cost to the verdict line, omitting $ when unknown", async () => {
