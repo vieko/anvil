@@ -278,6 +278,57 @@ describe("runToGate", () => {
 		expect(res.gateCommands).toBeUndefined(); // the gate never ran -- no provenance to report
 	});
 
+	it("binds a pass to the fork SHA and the commit the gate passed, on the result and the record", async () => {
+		const records: RunRecord[] = [];
+		const persist: StatePersister = {
+			async save(r) {
+				records.push(r);
+			},
+		};
+		const agent: Agent = {
+			async dispatch() {
+				return { text: "done", usage: { input: 1, output: 1, cacheRead: 0 } };
+			},
+		};
+		const base = fakeWorkspace();
+		const ws: Workspace = {
+			...base,
+			forkSha: "f".repeat(40),
+			// HEAD moves only when the run commits, so the SHA read after the pass is the judged one.
+			async head() {
+				return base.committed.length > 0 ? "c".repeat(40) : "f".repeat(40);
+			},
+		};
+		const pass = await runToGate({ id: "bind", prompt: "p" }, { agent, workspace: ws, gate: passingGate, persist });
+		expect(pass.passed).toBe(true);
+		expect(pass.commit).toBe("c".repeat(40));
+		expect(records.every((r) => r.forkSha === "f".repeat(40))).toBe(true);
+		expect(records.at(-1)).toMatchObject({ state: "passed", commit: "c".repeat(40) });
+		expect(records.filter((r) => r.state !== "passed").every((r) => r.commit === undefined)).toBe(true);
+
+		// A failed run names no commit: nothing passed the gate.
+		const failingGate: Gate = {
+			async verify(): Promise<GateResult> {
+				return { passed: false, errors: "boom", commands: [] };
+			},
+		};
+		const fail = await runToGate(
+			{ id: "bind-fail", prompt: "p" },
+			{ agent, workspace: ws, gate: failingGate, persist: recordingPersister() },
+			{ maxAttempts: 1 },
+		);
+		expect(fail.passed).toBe(false);
+		expect(fail.commit).toBeUndefined();
+
+		// A workspace that cannot name commits (a fake, a non-git backend) still passes.
+		const plain = await runToGate(
+			{ id: "bind-plain", prompt: "p" },
+			{ agent, workspace: fakeWorkspace(), gate: passingGate, persist: recordingPersister() },
+		);
+		expect(plain.passed).toBe(true);
+		expect(plain.commit).toBeUndefined();
+	});
+
 	it("loops, escalates model AND effort, and feeds errors back until the gate goes green", async () => {
 		const seenConfigs: ModelEffort[] = [];
 		let verifyCalls = 0;

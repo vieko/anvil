@@ -127,6 +127,14 @@ export interface ExecOptions {
 	signal?: AbortSignal;
 }
 
+/** A contract file frozen into the workspace, with its content hash at seed time. */
+export interface ContractFile {
+	/** Path relative to the workspace root. */
+	path: string;
+	/** sha256 (hex) of the file's bytes as seeded. */
+	sha256: string;
+}
+
 export interface Workspace {
 	/** Absolute working directory the agent and gate operate in. */
 	readonly cwd: string;
@@ -136,6 +144,16 @@ export interface Workspace {
 	 * non-git fakes (and the in-memory persister's callers) simply omit it.
 	 */
 	readonly branch?: string;
+	/**
+	 * The commit the workspace was cut from, before anvil seeded anything. With
+	 * {@link head} it binds a verdict to exact commits: what the work started
+	 * from and what the gate passed. Optional, like {@link branch}.
+	 */
+	readonly forkSha?: string;
+	/** The contract files seeded and frozen in this workspace (see `--contract`); empty or absent when none. */
+	readonly contract?: readonly ContractFile[];
+	/** The workspace's current commit, or null when it cannot be resolved. */
+	head?(): Promise<string | null>;
 	exec(command: string, opts?: ExecOptions): Promise<ExecResult>;
 	/** Read a UTF-8 text file relative to {@link cwd}. Returns null when missing or unreadable. */
 	readText(path: string): Promise<string | null>;
@@ -243,6 +261,10 @@ export interface RunRecord {
 	attempts: AttemptRecord[];
 	/** The worktree branch this run lives on, so `status` can point at the result. */
 	branch?: string;
+	/** The commit the worktree was cut from ({@link Workspace.forkSha}). */
+	forkSha?: string;
+	/** The commit the gate passed. Set only on a `passed` record. */
+	commit?: string;
 	/** OS pid of the process that ran this attempt, so a reader can check liveness instead of only a heartbeat age. */
 	pid?: number;
 	/** Default per-command gate timeout in milliseconds, when supplied by the gate. */

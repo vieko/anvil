@@ -117,10 +117,16 @@ describe("executeRun", () => {
 			finalModel: "sonnet",
 			finalEffort: "high",
 			branch: "anvil/feat/abc",
+			// sha256 of the outcome prompt "p": always present, so a caller can match the run to its spec.
+			outcomeSha256: "148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940",
 			gate: { commands: [], source: "autodetect" },
 			contract: false,
 			scope: false,
 		});
+		// A workspace that names no commits adds no SHA fields.
+		expect(payload).not.toHaveProperty("forkSha");
+		expect(payload).not.toHaveProperty("commit");
+		expect(payload).not.toHaveProperty("contractFiles");
 		// The per-attempt history (#12 Tier 3): one entry for the single attempt this
 		// pass took, config/verdict/usage carried alongside the plain `attempts` count.
 		expect(payload.timeline).toEqual([
@@ -154,6 +160,39 @@ describe("executeRun", () => {
 			contract: true,
 			scope: true,
 		});
+	});
+
+	it("--json binds the verdict to the fork SHA, the passed commit and the seeded contract hashes", async () => {
+		const run = async (passed: boolean) => {
+			const out: string[] = [];
+			const io: Io = { out: (l) => out.push(l), err: () => {} };
+			const ws: Workspace = {
+				...fakeWorkspace(),
+				forkSha: "f".repeat(40),
+				contract: [{ path: "contract.test.ts", sha256: "a".repeat(64) }],
+				async head() {
+					return "c".repeat(40);
+				},
+			};
+			await executeRun(
+				{ id: "feat", prompt: "p" },
+				opts({ json: true, maxAttempts: 1, contract: ["contract.test.ts"] }),
+				{ agent: fakeAgent(), workspace: ws, gate: gate(passed, "boom"), persist: new MemoryStatePersister() },
+				io,
+			);
+			return JSON.parse(out[0]);
+		};
+		expect(await run(true)).toMatchObject({
+			passed: true,
+			forkSha: "f".repeat(40),
+			commit: "c".repeat(40),
+			contract: true,
+			contractFiles: [{ path: "contract.test.ts", sha256: "a".repeat(64) }],
+		});
+		// A failed run still names its inputs, and names no commit: nothing passed the gate.
+		const failed = await run(false);
+		expect(failed).toMatchObject({ passed: false, forkSha: "f".repeat(40), contractFiles: [expect.anything()] });
+		expect(failed).not.toHaveProperty("commit");
 	});
 
 	it("appends the final config and the cumulative cost to the verdict line, omitting $ when unknown", async () => {

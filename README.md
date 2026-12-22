@@ -119,6 +119,10 @@ An agent that can edit the check can pass anything. The guards stop that:
   it, and the run is void.
 - `--scope <glob>`: fence the agent into a set of paths. A change outside voids
   the run.
+
+Both compare against what Anvil seeded (a content hash for the contract, the
+base commit for the scope), so a change the agent commits itself still voids
+the run.
 - false-pass guard: an empty or provider-errored turn never reaches the gate.
 
 All three can only force a no. The gate stays the only path to "done".
@@ -143,11 +147,20 @@ instead of re-reading the diff:
   "finalModel": "opus",
   "finalEffort": "high",
   "branch": "anvil/parser-tests/lz4k9",
+  "forkSha": "9c1d...",        // the commit the worktree was cut from
+  "commit": "4be7...",         // the commit the gate passed (absent unless passed)
+  "outcomeSha256": "148d...",  // sha256 of the outcome text (for a spec file: shasum -a 256 <spec>)
   "gate": { "commands": ["tsc --noEmit", "npm test"], "source": "explicit", "timeoutMs": 120000 },
   "contract": true,  // a contract was enforced (and, since a violation voids the run, held)
+  "contractFiles": [{ "path": "test/parser.test.ts", "sha256": "a3f0..." }], // hashed at seed time
   "scope": true      // a scope was enforced (and held)
 }
 ```
+
+`forkSha`, `commit`, `outcomeSha256` and `contractFiles` bind the verdict to
+exact inputs and outputs. A caller can merge `commit` rather than a branch name
+that may have moved, and can check with `shasum -a 256` that the run was judged
+against the outcome and contract it supplied.
 
 `gate.timeoutMs` is the default limit for each gate command, in milliseconds.
 Run records expose the same limit as `gateTimeoutMs`, including the default.

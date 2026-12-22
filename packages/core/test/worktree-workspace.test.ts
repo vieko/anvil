@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -134,6 +135,53 @@ describe("WorktreeWorkspace (real git)", () => {
 		}
 	});
 
+	it("detects a contract edit the agent committed itself (#72)", async () => {
+		await writeFile(join(repoRoot, "contract.test.ts"), "expect(true).toBe(true)\n");
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b7b", contractFiles: ["contract.test.ts"] });
+		try {
+			// The agent has a shell: it can commit its own edit, which moves HEAD and
+			// leaves the working tree clean. The guard must still see the change.
+			await writeFile(join(ws.cwd, "contract.test.ts"), "expect(true).toBe(false)\n");
+			execFileSync("git", ["commit", "-am", "agent: weaken the contract"], { cwd: ws.cwd, stdio: "pipe" });
+			expect((await ws.exec("git status --porcelain")).stdout.trim()).toBe("");
+			const violation = await ws.assertContract();
+			expect(violation?.path).toBe("contract.test.ts");
+			expect(violation?.diff).toContain("toBe(false)");
+
+			// A deleted contract is a violation too, committed or not.
+			await rm(join(ws.cwd, "contract.test.ts"));
+			execFileSync("git", ["commit", "-am", "agent: drop the contract"], { cwd: ws.cwd, stdio: "pipe" });
+			expect((await ws.assertContract())?.path).toBe("contract.test.ts");
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
+	it("records the fork SHA, the seeded contract hashes and the current head", async () => {
+		const content = "expect(true).toBe(true)\n";
+		await writeFile(join(repoRoot, "contract.test.ts"), content);
+		const forkSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim();
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b7c", contractFiles: ["contract.test.ts"] });
+		try {
+			// The fork SHA is the ref the worktree was cut from, before the seed commit.
+			expect(ws.forkSha).toBe(forkSha);
+			expect(ws.contract).toEqual([
+				{ path: "contract.test.ts", sha256: createHash("sha256").update(content).digest("hex") },
+			]);
+			const seeded = await ws.head();
+			expect(seeded).toMatch(/^[0-9a-f]{40}$/);
+			expect(seeded).not.toBe(forkSha);
+
+			await writeFile(join(ws.cwd, "new.txt"), "data\n");
+			expect(await ws.commit("anvil: work")).toBe(true);
+			const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ws.cwd, encoding: "utf8" }).trim();
+			expect(await ws.head()).toBe(head);
+			expect(head).not.toBe(seeded);
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
 	it("forks from an explicit base ref regardless of the main tree's checked-out branch", async () => {
 		// Simulate a concurrent session that has the main tree on a feature branch.
 		git(["branch", "feature"]);
@@ -200,6 +248,29 @@ describe("WorktreeWorkspace (real git)", () => {
 			await writeFile(join(ws.cwd, "README.md"), "# repo edited\n");
 			const violation = await ws.assertScope();
 			expect(violation?.outside).toEqual(["README.md"]);
+		} finally {
+			await ws.cleanup();
+		}
+	});
+
+	it("counts files the agent committed itself against --scope (#72)", async () => {
+		await mkdir(join(repoRoot, "src"), { recursive: true });
+		await writeFile(join(repoRoot, "src", "a.ts"), "export const a = 1;\n");
+		await writeFile(join(repoRoot, "README.md"), "# repo\n");
+		git(["add", "-A"]);
+		git(["commit", "-m", "seed src"]);
+		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b11b", scopeGlobs: ["src/**"] });
+		try {
+			// an in-scope edit the agent commits -> still in scope
+			await writeFile(join(ws.cwd, "src", "a.ts"), "export const a = 2;\n");
+			execFileSync("git", ["commit", "-am", "agent: in scope"], { cwd: ws.cwd, stdio: "pipe" });
+			expect(await ws.assertScope()).toBeNull();
+
+			// an out-of-scope edit the agent commits leaves a clean tree, and is still a violation
+			await writeFile(join(ws.cwd, "README.md"), "# repo edited\n");
+			execFileSync("git", ["commit", "-am", "agent: out of scope"], { cwd: ws.cwd, stdio: "pipe" });
+			expect((await ws.exec("git status --porcelain")).stdout.trim()).toBe("");
+			expect((await ws.assertScope())?.outside).toEqual(["README.md"]);
 		} finally {
 			await ws.cleanup();
 		}

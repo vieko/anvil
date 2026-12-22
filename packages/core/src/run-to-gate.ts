@@ -71,6 +71,8 @@ export interface RunToGateResult {
 	 * violation / out-of-scope edit) or a dispatch that never reached verification.
 	 */
 	gateCommands?: string[];
+	/** The commit the gate passed, when the workspace can name it. Set only on a pass. */
+	commit?: string;
 	/** Per-attempt history for this run, oldest first (#12 Tier 3). Same array as {@link RunRecord.attempts}. */
 	timeline: AttemptRecord[];
 	/** Cumulative usage (tokens + cost) across the timeline; same sum as {@link RunRecord.usage}. */
@@ -154,6 +156,7 @@ export async function runToGate(
 			sessionId,
 			errors: lastErrors,
 			branch: workspace.branch,
+			forkSha: workspace.forkSha,
 			pid: options.pid,
 			gateTimeoutMs: gate.timeoutMs,
 			updatedAt: new Date().toISOString(),
@@ -175,6 +178,7 @@ export async function runToGate(
 				passed: true,
 				attempts: prev.attempt + 1,
 				finalConfig: prev.config,
+				commit: prev.commit,
 				timeline: prev.attempts ?? [],
 				usage: prev.usage,
 			};
@@ -333,8 +337,11 @@ export async function runToGate(
 
 		if (result.passed) {
 			await workspace.commit(`anvil: ${outcome.id}`);
+			// The commit the gate passed: the one anvil just made, or the agent's own
+			// when it committed its work and left nothing for anvil to commit.
+			const commit = (await workspace.head?.()) ?? undefined;
 			finishAttempt(current, "passed", undefined);
-			await record("passed", attempt, config, { errors: undefined });
+			await record("passed", attempt, config, { errors: undefined, commit });
 			return {
 				outcomeId: outcome.id,
 				passed: true,
@@ -342,6 +349,7 @@ export async function runToGate(
 				attempts: attempt + 1,
 				finalConfig: config,
 				gateCommands,
+				commit,
 				timeline: attempts,
 				usage: sumUsage(attempts),
 			};

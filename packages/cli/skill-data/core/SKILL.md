@@ -167,13 +167,16 @@ test:unit"`) or pass an explicit `--verify`.
   else `~/.anvil`), not in the repo -- so they never dirty its `git status`.
 - For programmatic callers: `anvil run --json` emits
   `{ id, passed, attempts, timeline, usage, finalModel, finalEffort, branch,
-     gate: { commands, source }, contract, scope, errors? }` (`usage` is the
+     forkSha, commit?, outcomeSha256, gate: { commands, source }, contract,
+     contractFiles?, scope, errors? }` (`usage` is the
   cumulative tokens + USD `cost`; each `timeline[].usage` has its own) and
   `anvil status --json` emits the record ledger as a JSON array. Exit codes are
   unchanged (`0` passed, non-zero failed/inconclusive). The `gate`/`contract`/`scope`
   fields are *provenance*: they tell you how strong a green is (a strong green --
   explicit `--verify` with a held contract and scope -- is safe to integrate blind;
-  a weak auto-detected one warrants review). See the reference for the policy.
+  a weak auto-detected one warrants review). `forkSha`, `commit` (the commit the
+  gate passed), `outcomeSha256` and `contractFiles` (`[{ path, sha256 }]`) bind
+  the verdict to exact inputs and outputs. See the reference for the policy.
 
 ## When NOT to use anvil
 
