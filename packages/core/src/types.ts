@@ -183,6 +183,13 @@ export interface Workspace {
 	 * context for the reader of the void.
 	 */
 	assertScope?(): Promise<{ outside: string[]; note?: string } | null>;
+	/**
+	 * What the agent must know about this workspace to stay inside its guards,
+	 * one rule per entry, written for the agent. The engine appends them to every
+	 * prompt. They only inform: {@link assertContract} and {@link assertScope}
+	 * enforce, so a rule the agent ignores still voids the run.
+	 */
+	readonly agentRules?: readonly string[];
 	cleanup(): Promise<void>;
 }
 

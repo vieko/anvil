@@ -123,6 +123,10 @@ An agent that can edit the check can pass anything. The guards stop that:
 Both compare against what Anvil seeded (a content hash for the contract, the
 base commit for the scope), so a change the agent commits itself still voids
 the run.
+
+Anvil tells the agent these rules in every prompt: the frozen files, the scope,
+and that it must not merge or rebase. A void is terminal, so the agent learns
+the fences before it works. The prompt only informs; the guards enforce.
 - false-pass guard: an empty or provider-errored turn never reaches the gate.
 
 All three can only force a no. The gate stays the only path to "done".

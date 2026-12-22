@@ -232,6 +232,29 @@ export class WorktreeWorkspace implements Workspace {
 	}
 
 	/**
+	 * The rules the agent is told (see {@link Workspace.agentRules}): how anvil
+	 * uses git here, which files are frozen, and which paths it may change. Each
+	 * guard rule states its consequence, because a void is terminal.
+	 */
+	get agentRules(): readonly string[] {
+		const list = (items: readonly string[]) => items.map((i) => `\`${i}\``).join(", ");
+		const rules = [
+			"anvil commits your work when verification passes; you do not need to commit. Do not merge, rebase, pull, or switch branches in this worktree.",
+		];
+		if (this.seededContract.length > 0) {
+			rules.push(
+				`These files are frozen: ${list(this.seededContract.map((c) => c.path))}. Your work must satisfy them as written. If you edit, move, or delete one, the run is void.`,
+			);
+		}
+		if (this.scopeGlobs.length > 0) {
+			rules.push(
+				`Change only paths that match: ${list(this.scopeGlobs)}. If any other path changes, the run is void, so do not tidy, reformat, or fix files outside them.`,
+			);
+		}
+		return rules;
+	}
+
+	/**
 	 * The commit that holds exactly the worktree's current content: HEAD when
 	 * nothing is uncommitted, else null (also null when git cannot answer). So a
 	 * commit that failed is never reported as the commit of the work.

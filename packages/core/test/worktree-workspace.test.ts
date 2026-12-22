@@ -343,6 +343,32 @@ describe("WorktreeWorkspace (real git)", () => {
 		}
 	});
 
+	it("tells the agent its rules: git use always, the frozen files and the scope when set", async () => {
+		await writeFile(join(repoRoot, "contract.test.ts"), "ok\n");
+		const plain = await WorktreeWorkspace.create({ repoRoot, branch: "b13" });
+		const fenced = await WorktreeWorkspace.create({
+			repoRoot,
+			branch: "b14",
+			contractFiles: ["contract.test.ts"],
+			scopeGlobs: ["src/**", "test/**"],
+		});
+		try {
+			// No guards: only the git rule (anvil commits; no merge or rebase).
+			expect(plain.agentRules).toHaveLength(1);
+			expect(plain.agentRules[0]).toContain("Do not merge, rebase");
+
+			// Each guard adds one rule that names its files or globs and says a violation voids the run.
+			expect(fenced.agentRules).toHaveLength(3);
+			expect(fenced.agentRules[1]).toContain("`contract.test.ts`");
+			expect(fenced.agentRules[1]).toContain("the run is void");
+			expect(fenced.agentRules[2]).toContain("`src/**`, `test/**`");
+			expect(fenced.agentRules[2]).toContain("the run is void");
+		} finally {
+			await plain.cleanup();
+			await fenced.cleanup();
+		}
+	});
+
 	it("assertScope is a no-op when no scope was set", async () => {
 		const ws = await WorktreeWorkspace.create({ repoRoot, branch: "b12" });
 		try {
