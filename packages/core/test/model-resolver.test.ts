@@ -16,15 +16,33 @@ describe("createModelResolver", () => {
 		const resolve = createModelResolver();
 		const opus = resolve({ model: "opus" });
 		expect(opus.provider).toBe("vercel-ai-gateway");
-		expect(opus.id).toBe("anthropic/claude-opus-5.6");
-		expect(resolve({ model: "sonnet" }).id).toBe("anthropic/claude-sonnet-5.6");
+		expect(opus.id).toBe("anthropic/claude-opus-5.5");
+		expect(resolve({ model: "sonnet" }).id).toBe("anthropic/claude-sonnet-5.5");
 		expect(resolve({ model: "haiku" }).id).toBe("anthropic/claude-haiku-5.5");
 		expect(resolve({ model: "luna" }).id).toBe("openai/gpt-6-luna");
 		expect(resolve({ model: "sol" }).id).toBe("openai/gpt-6.2-sol");
 		expect(resolve({ model: "terra" }).id).toBe("openai/gpt-6.1-terra");
 		expect(resolve({ model: "glm" }).id).toBe("zai/glm-5.3");
 		expect(resolve({ model: "fable" }).id).toBe("anthropic/claude-fable-5.2");
-		expect(resolve({ model: "astra" }).id).toBe("openai/gpt-6.3-astra");
+		expect(resolve({ model: "astra" }).id).toBe("openai/gpt-6.2-astra");
+	});
+
+	it("resolves the newest versions by id with the same overlay, while the aliases wait out the edit watch", () => {
+		const resolve = createModelResolver();
+		for (const id of ["anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5.6"]) {
+			const model = resolve({ model: `vercel-ai-gateway:${id}` });
+			expect(model.id).toBe(id);
+			expect(model.compat).toMatchObject({
+				vercelGatewayRouting: { only: ["anthropic"] },
+				supportsStrictTools: true,
+				supportsMidConvoEffort: true,
+				supportsMidConvoSystemMessages: true,
+			});
+		}
+		const astra = resolve({ model: "vercel-ai-gateway:openai/gpt-6.3-astra" });
+		expect(astra.name).toBe("GPT-6.3 Astra");
+		expect(astra.compat).toMatchObject({ vercelGatewayRouting: { only: ["openai"] }, forceAdaptiveThinking: true });
+		expect(getSupportedThinkingLevels(astra)).toEqual(["low", "medium", "high", "xhigh", "max"]);
 	});
 
 	it("every DEFAULT_WEAK_TIER-anticipated alias resolves (terra/glm gap closed)", () => {
@@ -59,11 +77,11 @@ describe("createModelResolver", () => {
 		expect(opus5.provider).toBe("vercel-ai-gateway");
 	});
 
-	it("resolves opus to Claude Opus 5.6 on the gateway with the full Claude overlay", () => {
+	it("resolves opus to Claude Opus 5.5 on the gateway with the full Claude overlay", () => {
 		const resolve = createModelResolver();
 		const opus = resolve({ model: "opus" });
-		expect(opus.id).toBe("anthropic/claude-opus-5.6");
-		expect(opus.name).toBe("Claude Opus 5.6");
+		expect(opus.id).toBe("anthropic/claude-opus-5.5");
+		expect(opus.name).toBe("Claude Opus 5.5");
 		expect(opus.compat).toMatchObject({
 			vercelGatewayRouting: { only: ["anthropic"] },
 			supportsStrictTools: true,
@@ -144,14 +162,14 @@ describe("createModelResolver", () => {
 		});
 	});
 
-	it("resolves astra to GPT-6.3 Astra on the gateway with the routing pin, adaptive thinking, and the full effort map", () => {
+	it("resolves astra to GPT-6.2 Astra on the gateway with the routing pin, adaptive thinking, and the full effort map", () => {
 		const resolve = createModelResolver();
 		const astra = resolve({ model: "astra" });
 		expect(astra.provider).toBe("vercel-ai-gateway");
-		expect(astra.id).toBe("openai/gpt-6.3-astra");
-		expect(astra.name).toBe("GPT-6.3 Astra");
+		expect(astra.id).toBe("openai/gpt-6.2-astra");
+		expect(astra.name).toBe("GPT-6.2 Astra");
 		expect(astra.compat).toEqual({
-			...getBuiltinModel("vercel-ai-gateway", "openai/gpt-6.3-astra").compat,
+			...getBuiltinModel("vercel-ai-gateway", "openai/gpt-6.2-astra").compat,
 			vercelGatewayRouting: { only: ["openai"] },
 			forceAdaptiveThinking: true,
 		});
@@ -242,10 +260,10 @@ describe("createModelResolver", () => {
 		expect(resolve({ model: "vercel-ai-gateway:anthropic/claude-haiku-5.5" })).toEqual(haiku);
 	});
 
-	it("resolves the sonnet alias to Claude Sonnet 5.6 with the mid-conversation overlay the effort climb needs", () => {
+	it("resolves the sonnet alias to Claude Sonnet 5.5 with the mid-conversation overlay the effort climb needs", () => {
 		const sonnet = createModelResolver()({ model: "sonnet" });
-		expect(sonnet.id).toBe("anthropic/claude-sonnet-5.6");
-		expect(sonnet.name).toBe("Claude Sonnet 5.6");
+		expect(sonnet.id).toBe("anthropic/claude-sonnet-5.5");
+		expect(sonnet.name).toBe("Claude Sonnet 5.5");
 		// A sonnet base retries once on itself at a higher effort, on the same session.
 		expect(sonnet.compat).toMatchObject({
 			vercelGatewayRouting: { only: ["anthropic"] },
@@ -285,7 +303,7 @@ describe("createModelResolver", () => {
 	it("supports custom aliases merged over the defaults", () => {
 		const resolve = createModelResolver({ aliases: { cheap: "anthropic:claude-haiku-4-5" } });
 		expect(resolve({ model: "cheap" }).id).toBe("claude-haiku-4-5");
-		expect(resolve({ model: "opus" }).id).toBe("anthropic/claude-opus-5.6"); // gateway defaults still present
+		expect(resolve({ model: "opus" }).id).toBe("anthropic/claude-opus-5.5"); // gateway defaults still present
 	});
 
 	it("accepts a concrete Model as an alias value", () => {
@@ -318,7 +336,7 @@ describe("createModelResolver", () => {
 		}
 		expect(ladder.at(-1)?.model).toBe("fable");
 		expect(DEFAULT_MODEL_ALIASES.sonnet).toContain("claude-sonnet");
-		expect(DEFAULT_MODEL_ALIASES.opus).toContain("claude-opus-5.6");
+		expect(DEFAULT_MODEL_ALIASES.opus).toContain("claude-opus-5.5");
 	});
 });
 

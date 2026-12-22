@@ -85,14 +85,20 @@ The default base is `sonnet` at `high` effort, so the default ladder is
 ## Model aliases
 
 `haiku` / `sonnet` / `opus` / `fable` resolve to current Anthropic models
-(`sonnet` is Claude Sonnet 5.6; `fable` is Claude Fable 5.2, the default strong
-tier; `opus` is Claude Opus 5.6, an opt-in strong base), `astra` to GPT-6.3
+(`sonnet` is Claude Sonnet 5.5; `fable` is Claude Fable 5.2, the default strong
+tier; `opus` is Claude Opus 5.5, an opt-in strong base), `astra` to GPT-6.2
 Astra (an opt-in strong base for jobs that want
 1M+ context or OpenAI's strengths), `sol` to GPT-6.2 Sol (sonnet's price on
 OpenAI's route), and `luna` / `terra` / `glm` to budget-tier OpenAI/Z.ai
 models, all through the Vercel AI Gateway (one key, `AI_GATEWAY_API_KEY`). Or
 pass a concrete `provider:model-id`. The default model is `sonnet` (at `high`
 effort).
+
+The Claude and Astra aliases stay one version behind a new release until it has
+a week in interactive use with no malformed edit calls. The newer versions work
+by id in the meantime, for example
+`--model vercel-ai-gateway:anthropic/claude-sonnet-5.6` (also
+`anthropic/claude-opus-5.6` and `openai/gpt-6.3-astra`).
 
 ## Worktree prep: deps, linked files, contracts, scope
 
