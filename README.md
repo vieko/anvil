@@ -94,8 +94,7 @@ Key options (`anvil --help` for the rest):
    - **pass** → Anvil commits the work and stops.
    - **fail** → the errors feed the next attempt, and the config escalates:
      one same-model retry a notch up in effort (the errors alone fix most
-     cheap-model failures), then the strong tier (`sonnet` by default, up to
-     `opus` only when the gate keeps failing).
+     cheap-model failures), then the strong tier (`fable` by default).
    - **inconclusive** (a flake, a timeout, no gate, or an identified verifier
      harness crash such as its own script being missing) → Anvil re-runs the gate
      in place (same attempt, same model, no re-dispatch) rather than call it a

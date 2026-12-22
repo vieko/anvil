@@ -16,15 +16,15 @@ describe("createModelResolver", () => {
 		const resolve = createModelResolver();
 		const opus = resolve({ model: "opus" });
 		expect(opus.provider).toBe("vercel-ai-gateway");
-		expect(opus.id).toBe("anthropic/claude-opus-5.5");
-		expect(resolve({ model: "sonnet" }).id).toBe("anthropic/claude-sonnet-5");
+		expect(opus.id).toBe("anthropic/claude-opus-5.6");
+		expect(resolve({ model: "sonnet" }).id).toBe("anthropic/claude-sonnet-5.6");
 		expect(resolve({ model: "haiku" }).id).toBe("anthropic/claude-haiku-5.5");
 		expect(resolve({ model: "luna" }).id).toBe("openai/gpt-6-luna");
 		expect(resolve({ model: "sol" }).id).toBe("openai/gpt-6.2-sol");
 		expect(resolve({ model: "terra" }).id).toBe("openai/gpt-6.1-terra");
 		expect(resolve({ model: "glm" }).id).toBe("zai/glm-5.3");
 		expect(resolve({ model: "fable" }).id).toBe("anthropic/claude-fable-5.2");
-		expect(resolve({ model: "astra" }).id).toBe("openai/gpt-6.2-astra");
+		expect(resolve({ model: "astra" }).id).toBe("openai/gpt-6.3-astra");
 	});
 
 	it("every DEFAULT_WEAK_TIER-anticipated alias resolves (terra/glm gap closed)", () => {
@@ -59,11 +59,11 @@ describe("createModelResolver", () => {
 		expect(opus5.provider).toBe("vercel-ai-gateway");
 	});
 
-	it("resolves opus to Claude Opus 5.5 on the gateway with the full Claude overlay", () => {
+	it("resolves opus to Claude Opus 5.6 on the gateway with the full Claude overlay", () => {
 		const resolve = createModelResolver();
 		const opus = resolve({ model: "opus" });
-		expect(opus.id).toBe("anthropic/claude-opus-5.5");
-		expect(opus.name).toBe("Claude Opus 5.5");
+		expect(opus.id).toBe("anthropic/claude-opus-5.6");
+		expect(opus.name).toBe("Claude Opus 5.6");
 		expect(opus.compat).toMatchObject({
 			vercelGatewayRouting: { only: ["anthropic"] },
 			supportsStrictTools: true,
@@ -144,14 +144,14 @@ describe("createModelResolver", () => {
 		});
 	});
 
-	it("resolves astra to GPT-6.2 Astra on the gateway with the routing pin, adaptive thinking, and the full effort map", () => {
+	it("resolves astra to GPT-6.3 Astra on the gateway with the routing pin, adaptive thinking, and the full effort map", () => {
 		const resolve = createModelResolver();
 		const astra = resolve({ model: "astra" });
 		expect(astra.provider).toBe("vercel-ai-gateway");
-		expect(astra.id).toBe("openai/gpt-6.2-astra");
-		expect(astra.name).toBe("GPT-6.2 Astra");
+		expect(astra.id).toBe("openai/gpt-6.3-astra");
+		expect(astra.name).toBe("GPT-6.3 Astra");
 		expect(astra.compat).toEqual({
-			...getBuiltinModel("vercel-ai-gateway", "openai/gpt-6.2-astra").compat,
+			...getBuiltinModel("vercel-ai-gateway", "openai/gpt-6.3-astra").compat,
 			vercelGatewayRouting: { only: ["openai"] },
 			forceAdaptiveThinking: true,
 		});
@@ -167,7 +167,7 @@ describe("createModelResolver", () => {
 			max: "max",
 		});
 		expect(getSupportedThinkingLevels(astra)).toEqual(["low", "medium", "high", "xhigh", "max"]);
-		// Pin the gateway terms the ladder prices against: 2x opus-5.5 on
+		// Pin the gateway terms the ladder prices against: 2x opus on
 		// cache-read (why it is not the strong tier).
 		expect(astra.cost).toEqual({
 			input: 8,
@@ -242,8 +242,23 @@ describe("createModelResolver", () => {
 		expect(resolve({ model: "vercel-ai-gateway:anthropic/claude-haiku-5.5" })).toEqual(haiku);
 	});
 
-	it("resolves the sonnet alias to anthropic/claude-sonnet-5", () => {
-		expect(createModelResolver()({ model: "sonnet" }).id).toBe("anthropic/claude-sonnet-5");
+	it("resolves the sonnet alias to Claude Sonnet 5.6 with the mid-conversation overlay the effort climb needs", () => {
+		const sonnet = createModelResolver()({ model: "sonnet" });
+		expect(sonnet.id).toBe("anthropic/claude-sonnet-5.6");
+		expect(sonnet.name).toBe("Claude Sonnet 5.6");
+		// A sonnet base retries once on itself at a higher effort, on the same session.
+		expect(sonnet.compat).toMatchObject({
+			vercelGatewayRouting: { only: ["anthropic"] },
+			supportsStrictTools: true,
+			supportsMidConvoEffort: true,
+			supportsMidConvoSystemMessages: true,
+			supportsMidConvoToolChanges: false,
+		});
+		// Same rung price as sol, which the weak-tier comparison rests on.
+		expect(sonnet.cost).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+		expect(getSupportedThinkingLevels(sonnet)).toEqual(
+			expect.arrayContaining(["low", "medium", "high", "xhigh", "max"]),
+		);
 	});
 
 	it("resolves an explicit provider:model-id (direct Anthropic, bypassing the gateway)", () => {
@@ -257,7 +272,7 @@ describe("createModelResolver", () => {
 		const resolve = createModelResolver({
 			defaultProvider: "anthropic",
 			replaceDefaults: true,
-			aliases: { sonnet: "anthropic:claude-sonnet-4-5" },
+			aliases: { sonnet: "anthropic:claude-sonnet-4-6" },
 		});
 		expect(resolve({ model: "sonnet" }).provider).toBe("anthropic");
 	});
@@ -270,7 +285,7 @@ describe("createModelResolver", () => {
 	it("supports custom aliases merged over the defaults", () => {
 		const resolve = createModelResolver({ aliases: { cheap: "anthropic:claude-haiku-4-5" } });
 		expect(resolve({ model: "cheap" }).id).toBe("claude-haiku-4-5");
-		expect(resolve({ model: "opus" }).id).toBe("anthropic/claude-opus-5.5"); // gateway defaults still present
+		expect(resolve({ model: "opus" }).id).toBe("anthropic/claude-opus-5.6"); // gateway defaults still present
 	});
 
 	it("accepts a concrete Model as an alias value", () => {
@@ -303,7 +318,7 @@ describe("createModelResolver", () => {
 		}
 		expect(ladder.at(-1)?.model).toBe("fable");
 		expect(DEFAULT_MODEL_ALIASES.sonnet).toContain("claude-sonnet");
-		expect(DEFAULT_MODEL_ALIASES.opus).toContain("claude-opus-5.5");
+		expect(DEFAULT_MODEL_ALIASES.opus).toContain("claude-opus-5.6");
 	});
 });
 
@@ -320,8 +335,11 @@ describe("withGatewayCompat", () => {
 
 	it("overlays gateway Claude models resolved by identity", () => {
 		for (const id of [
+			"anthropic/claude-sonnet-5.5",
+			"anthropic/claude-sonnet-5.6",
 			"anthropic/claude-opus-5",
 			"anthropic/claude-opus-5.5",
+			"anthropic/claude-opus-5.6",
 			"anthropic/claude-fable-5.1",
 			"anthropic/claude-fable-5.2",
 		]) {
@@ -348,8 +366,11 @@ describe("withGatewayCompat", () => {
 		}
 		for (const id of [
 			"anthropic/claude-haiku-5.5",
+			"anthropic/claude-sonnet-5.5",
+			"anthropic/claude-sonnet-5.6",
 			"anthropic/claude-opus-5",
 			"anthropic/claude-opus-5.5",
+			"anthropic/claude-opus-5.6",
 			"anthropic/claude-fable-5.1",
 			"anthropic/claude-fable-5.2",
 		]) {
@@ -367,6 +388,25 @@ describe("withGatewayCompat", () => {
 		expect(models.getModel("vercel-ai-gateway", "openai/gpt-6-astra")?.compat).not.toHaveProperty(
 			"supportsStrictTools",
 		);
+	});
+
+	it("gives every gateway Claude model the mid-conversation flags its native entry has, and no others", () => {
+		// The overlay sets are hand-kept lists. A pi bump that adds a Claude model
+		// fails here until the model is added (after a real run that climbs effort
+		// on one session through the gateway), so an alias never points at a model
+		// whose effort climb falls back to a full-prefix rewrite.
+		const native = new Map(catalog.getModels("anthropic").map((m) => [m.id, m]));
+		const drift: string[] = [];
+		for (const gateway of catalog.getModels("vercel-ai-gateway")) {
+			if (!gateway.id.startsWith("anthropic/")) continue;
+			const twin = native.get(gateway.id.slice("anthropic/".length).replaceAll(".", "-"));
+			const want = (twin?.compat ?? {}) as Record<string, unknown>;
+			const got = (withGatewayCompat(gateway).compat ?? {}) as Record<string, unknown>;
+			for (const flag of ["supportsMidConvoEffort", "supportsMidConvoSystemMessages"]) {
+				if (Boolean(want[flag]) !== Boolean(got[flag])) drift.push(`${gateway.id}: ${flag}`);
+			}
+		}
+		expect(drift).toEqual([]);
 	});
 
 	it("overlays astra resolved by identity (routing pin + adaptive thinking + full effort map)", () => {
