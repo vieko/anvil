@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type {
@@ -65,6 +66,15 @@ export async function executeRun(
 		);
 	}
 
+	// A pass names its commit. When the workspace can name commits (it has a fork
+	// SHA) and names none, the work is not fully committed on the branch: say so,
+	// because the branch then does not hold what the gate passed.
+	if (result.passed && deps.workspace.forkSha && !result.commit) {
+		io.err(
+			"anvil: the gate passed, but the work is not fully committed in the worktree; the branch does not hold what the gate passed",
+		);
+	}
+
 	// Machine-readable mode: a single JSON object on stdout, regardless of verdict,
 	// so an agent/script caller can assess the outcome without scraping prose.
 	//
@@ -74,6 +84,9 @@ export async function executeRun(
 	// safe to integrate blind; a weak green (auto-detected, no contract, no scope)
 	// warrants human review. `contract`/`scope` are true when the guard was enforced;
 	// since any violation voids the run, on a pass they also mean it *held*.
+	// `forkSha`, `commit`, `outcomeSha256` and `contractFiles` bind the verdict to
+	// exact inputs and outputs, so a caller can check that the commit it merges is
+	// the one the gate passed, against the outcome and contract it supplied.
 	// `timeline` is the run's per-attempt history (#12 Tier 3: config/verdict/usage
 	// per attempt, each usage carrying its USD `cost`); `attempts` stays the plain
 	// count for compatibility; `usage` is the cumulative tokens + cost.
@@ -89,12 +102,16 @@ export async function executeRun(
 				finalModel: result.finalConfig.model,
 				finalEffort: result.finalConfig.effort,
 				branch: deps.workspace.branch,
+				...(deps.workspace.forkSha ? { forkSha: deps.workspace.forkSha } : {}),
+				...(result.commit ? { commit: result.commit } : {}),
+				outcomeSha256: createHash("sha256").update(outcome.prompt).digest("hex"),
 				gate: {
 					commands: result.gateCommands ?? [],
 					source: options.verify.length > 0 ? "explicit" : "autodetect",
 					timeoutMs: deps.gate.timeoutMs,
 				},
 				contract: options.contract.length > 0,
+				...(deps.workspace.contract?.length ? { contractFiles: deps.workspace.contract } : {}),
 				scope: options.scope.length > 0,
 				...(result.errors ? { errors: result.errors } : {}),
 			}),

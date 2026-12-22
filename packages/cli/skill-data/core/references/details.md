@@ -107,18 +107,25 @@ Before the agent's first turn, anvil prepares the fresh worktree:
   opt in deliberately and prefer a deterministic gate that needs none.
 - **Contracts** (`--contract <file>`, repeatable) are copied in and committed
   into the worktree base, then frozen: if the agent modifies or deletes one the
-  run is voided terminally (never retried, never a pass). The immutable gate
+  run is voided terminally (never retried, never a pass). anvil hashes each file
+  at seed time and compares the file's content after the agent's turn and again
+  after a green gate, so an edit the agent commits itself is caught too. The
+  immutable gate
   behind the red-green pattern -- a green run provably satisfied a test the
   agent could not touch.
 - **Scope** (`--scope <glob>`, repeatable) bounds which paths the agent may
-  modify. After the agent's turn, anvil diffs the worktree against its base; a
-  change to any path matching none of the scope globs voids the run terminally
+  modify. After the agent's turn, anvil diffs the worktree against its base
+  commit (the agent's own commits included); a change to any path matching
+  none of the scope globs voids the run terminally
   (same shape as the contract guard). The mirror of `--contract`: the contract
   guards files the agent must *not* touch; scope bounds the set it *may* touch.
   Reach for it when the gate can't fully encode the contract -- it caps the
   blast radius so an agent can't quietly "fix" an unrelated, already-correct
   file in a way the gate doesn't catch (the failure mode that motivated it: a
-  worked agent downgrading a route's auth that the structural gate accepted).
+  worked agent downgrading a route's auth that the structural gate accepted). If
+  the agent merges other commits into the worktree, the files they changed
+  count as changes, so tell it in the spec not to merge or rebase. If git cannot
+  list the changes at all, the run is voided rather than passed.
 
 ## Worktrees: inspect, merge, clean up
 
@@ -170,7 +177,8 @@ For script/agent callers, both commands take `--json` (human chrome and the
 
 - `anvil run --json` -> one object:
   `{ id, passed, attempts, timeline, usage?, finalModel, finalEffort, branch,
-     gate: { commands, source }, contract, scope, errors? }`.
+     forkSha, commit?, outcomeSha256, gate: { commands, source }, contract,
+     contractFiles?, scope, errors? }`.
   `timeline` is the per-attempt history (#12 Tier 3): one entry per attempt with
   its dispatched `config`, `verdict` (`passed`/`failed`/`retrying`/`void`/
   `dispatch-failed`), its own `usage` (`input`, `output`, `cacheRead`,
@@ -194,6 +202,15 @@ instead of re-reading the diff:
   read `package.json`).
 - `contract` / `scope` -- true when that guard was enforced. Since any violation
   voids the run, on a pass they also mean the guard *held*.
+- `forkSha` / `commit` -- the commit the worktree was cut from, and the commit
+  the gate passed. `commit` is absent unless `passed`, and also when the work
+  could not be fully committed (anvil then warns on stderr). Merge `commit`, not
+  the branch name: a branch can move after the run.
+- `outcomeSha256` -- sha256 of the outcome text. For a spec file it equals
+  `shasum -a 256 <spec>`.
+- `contractFiles` -- `[{ path, sha256 }]` for each seeded contract, hashed at
+  seed time. Compare with `shasum -a 256 <file>` to confirm the run was judged
+  against the contract you wrote.
 
 A practical policy: **strong green** (`source: "explicit"` and `contract` and
 `scope`) -> integrate blind; **weak green** (autodetect, no contract, no scope)

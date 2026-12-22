@@ -1,6 +1,7 @@
-import { cp, glob, mkdir, rm, symlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, glob, mkdir, readFile, rm, symlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import type { ExecOptions, ExecResult, Workspace } from "../index.ts";
+import type { ContractFile, ExecOptions, ExecResult, Workspace } from "../index.ts";
 import { detectPackageManager, type PackageManager } from "./command-gate.ts";
 import { NodeExecEnv, type OutputLimits } from "./exec-env.ts";
 
@@ -78,12 +79,18 @@ export class WorktreeWorkspace implements Workspace {
 	readonly branch: string;
 	/** The exec env on the worktree. Handed to the agent's tools (PiAgent). */
 	readonly env: NodeExecEnv;
+	/** The SHA the worktree was cut from, before the contract seed commit. */
+	readonly forkSha: string;
 	private readonly repoRoot: string;
 	private readonly defaultEnv?: Record<string, string>;
 	private readonly defaultTimeoutMs?: number;
 	private readonly shellPath?: string;
 	private removed = false;
-	private contractPaths: string[] = [];
+	private seededContract: ContractFile[] = [];
+	// HEAD once the contract is seeded. The guards compare against this fixed SHA,
+	// never against HEAD: the agent has a shell and can move HEAD with its own
+	// commit, which made a diff against HEAD see nothing (#72).
+	private baseSha: string;
 	private scopeGlobs: string[] = [];
 	private gitIdentity: Record<string, string> = GIT_IDENTITY;
 
@@ -91,6 +98,7 @@ export class WorktreeWorkspace implements Workspace {
 		cwd: string;
 		branch: string;
 		env: NodeExecEnv;
+		forkSha: string;
 		repoRoot: string;
 		defaultEnv?: Record<string, string>;
 		defaultTimeoutMs?: number;
@@ -99,6 +107,8 @@ export class WorktreeWorkspace implements Workspace {
 		this.cwd = args.cwd;
 		this.branch = args.branch;
 		this.env = args.env;
+		this.forkSha = args.forkSha;
+		this.baseSha = args.forkSha;
 		this.repoRoot = args.repoRoot;
 		this.defaultEnv = args.defaultEnv;
 		this.defaultTimeoutMs = args.defaultTimeoutMs;
@@ -121,10 +131,14 @@ export class WorktreeWorkspace implements Workspace {
 		}
 
 		const env = new NodeExecEnv({ cwd: worktreePath, shellPath: opts.shellPath });
+		const head = await env.exec("git rev-parse HEAD", { limits: OUTPUT_LIMITS });
+		const forkSha = head.ok && head.value.exitCode === 0 ? parseSha(head.value.output) : null;
+		if (!forkSha) throw new Error(`anvil: could not resolve the fork SHA of the new worktree at ${worktreePath}`);
 		const ws = new WorktreeWorkspace({
 			cwd: worktreePath,
 			branch: opts.branch,
 			env,
+			forkSha,
 			repoRoot,
 			defaultEnv: opts.env,
 			defaultTimeoutMs: opts.timeoutMs,
@@ -143,13 +157,16 @@ export class WorktreeWorkspace implements Workspace {
 	private async prepare(opts: { contractFiles?: string[]; linkedFiles?: string[]; install?: boolean }): Promise<void> {
 		this.gitIdentity = await resolveGitIdentity((cmd) => this.exec(cmd));
 		if (opts.contractFiles?.length) {
-			this.contractPaths = await seedContract(
+			this.seededContract = await seedContract(
 				this.repoRoot,
 				this.cwd,
 				opts.contractFiles,
 				(cmd, o) => this.exec(cmd, o),
 				this.gitIdentity,
 			);
+			const seeded = await this.revParseHead();
+			if (!seeded) throw new Error("anvil: could not resolve the worktree HEAD after seeding the contract");
+			this.baseSha = seeded;
 		}
 		if (opts.linkedFiles?.length) {
 			await linkFiles(this.repoRoot, this.cwd, opts.linkedFiles);
@@ -209,17 +226,41 @@ export class WorktreeWorkspace implements Workspace {
 		return commit.exitCode === 0;
 	}
 
+	/** The seeded contract files with their content hashes at seed time. */
+	get contract(): readonly ContractFile[] {
+		return this.seededContract;
+	}
+
+	/**
+	 * The commit that holds exactly the worktree's current content: HEAD when
+	 * nothing is uncommitted, else null (also null when git cannot answer). So a
+	 * commit that failed is never reported as the commit of the work.
+	 */
+	async committedHead(): Promise<string | null> {
+		const status = await this.exec("git status --porcelain");
+		if (status.exitCode !== 0 || status.stdout.trim() !== "") return null;
+		return this.revParseHead();
+	}
+
+	private async revParseHead(): Promise<string | null> {
+		const res = await this.exec("git rev-parse HEAD");
+		return res.exitCode === 0 ? parseSha(res.stdout) : null;
+	}
+
 	/**
 	 * Contract integrity: the first seeded contract path whose working-tree
-	 * content differs from the seeded base commit (modified or deleted), or null
-	 * when all are intact. No-op when no contract was seeded.
+	 * content no longer hashes to its seeded value (modified, deleted or
+	 * unreadable), or null when all are intact. No-op when no contract was seeded.
+	 * The check reads the file, not git state, so a commit, an amend or a branch
+	 * switch by the agent cannot hide an edit (#72).
 	 */
 	async assertContract(): Promise<{ path: string; diff: string } | null> {
-		for (const path of this.contractPaths) {
-			const diff = await this.exec(`git diff HEAD -- ${shellQuote(path)}`);
-			if (diff.exitCode === 0 && diff.stdout.trim() !== "") {
-				return { path, diff: diff.stdout };
-			}
+		for (const { path, sha256 } of this.seededContract) {
+			const current = await hashFile(join(this.cwd, path));
+			if (current === sha256) continue;
+			const diff = await this.exec(`git diff ${this.baseSha} -- ${shellQuote(path)}`);
+			const fallback = `sha256 at seed: ${sha256}\nsha256 now:     ${current ?? "(missing or unreadable)"}`;
+			return { path, diff: diff.exitCode === 0 && diff.stdout.trim() !== "" ? diff.stdout : fallback };
 		}
 		return null;
 	}
@@ -229,20 +270,41 @@ export class WorktreeWorkspace implements Workspace {
 	 * worktree forked from) that match NONE of the configured scope globs, or null
 	 * when every change is in scope (or no scope was set). The seeded contract is
 	 * committed into the base, so it never appears here -- only the agent's own
-	 * uncommitted edits are scoped.
+	 * edits are scoped, whether it left them uncommitted or committed them itself.
+	 * Fails closed: when git cannot list the changes, the result is a violation
+	 * with a note, never null.
 	 */
-	async assertScope(): Promise<{ outside: string[] } | null> {
+	async assertScope(): Promise<{ outside: string[]; note?: string } | null> {
 		if (this.scopeGlobs.length === 0) return null;
 		const changed = await this.changedPaths();
-		const outside = changed.filter((p) => !this.scopeGlobs.some((g) => matchesGlob(g, p)));
-		return outside.length > 0 ? { outside } : null;
+		if (!changed.ok) return { outside: [], note: changed.error };
+		const outside = changed.paths.filter((p) => !this.scopeGlobs.some((g) => matchesGlob(g, p)));
+		if (outside.length === 0) return null;
+		// A merge brings in every file the other side changed; say so, because the
+		// path list alone reads as if the agent edited them all.
+		const merges = await this.exec(`git rev-list --merges --max-count=1 ${this.baseSha}..HEAD`);
+		const merged = merges.exitCode === 0 && merges.stdout.trim() !== "";
+		return merged
+			? { outside, note: "The agent merged other commits into the worktree; the files they changed count." }
+			: { outside };
 	}
 
-	/** Every path touched in the worktree (modified, added, deleted, renamed, untracked). */
-	private async changedPaths(): Promise<string[]> {
-		const res = await this.exec("git status --porcelain");
-		if (res.exitCode !== 0) return [];
+	/**
+	 * Every path touched in the worktree since the base (modified, added, deleted,
+	 * renamed, untracked). `git status` lists what is uncommitted; the diff against
+	 * the base SHA adds what the agent committed itself (#72). Either command
+	 * failing is an error, not an empty list. `core.quotePath=false` keeps
+	 * non-ASCII paths literal, so they match the scope globs.
+	 */
+	private async changedPaths(): Promise<{ ok: true; paths: string[] } | { ok: false; error: string }> {
 		const paths = new Set<string>();
+		const committed = await this.exec(`git -c core.quotePath=false diff --name-only --no-renames ${this.baseSha}`);
+		if (committed.exitCode !== 0) return { ok: false, error: gitFailure("git diff", committed) };
+		for (const line of committed.stdout.split("\n")) {
+			if (line.trim() !== "") paths.add(unquoteGitPath(line));
+		}
+		const res = await this.exec("git -c core.quotePath=false status --porcelain");
+		if (res.exitCode !== 0) return { ok: false, error: gitFailure("git status", res) };
 		for (const line of res.stdout.split("\n")) {
 			if (line.trim() === "") continue;
 			const body = line.slice(3); // strip the "XY " status prefix
@@ -254,7 +316,7 @@ export class WorktreeWorkspace implements Workspace {
 				paths.add(unquoteGitPath(body));
 			}
 		}
-		return [...paths];
+		return { ok: true, paths: [...paths] };
 	}
 
 	async cleanup(): Promise<void> {
@@ -335,7 +397,8 @@ async function seedContract(
 	files: string[],
 	exec: (cmd: string, opts?: ExecOptions) => Promise<ExecResult>,
 	gitIdentity: Record<string, string>,
-): Promise<string[]> {
+): Promise<ContractFile[]> {
+	const seeded: ContractFile[] = [];
 	for (const rel of files) {
 		const dest = join(destRoot, rel);
 		await mkdir(dirname(dest), { recursive: true });
@@ -344,6 +407,9 @@ async function seedContract(
 		} catch {
 			throw new Error(`anvil: --contract file not found in the source repo: ${rel}`);
 		}
+		const sha256 = await hashFile(dest);
+		if (!sha256) throw new Error(`anvil: could not read the seeded contract file: ${rel}`);
+		seeded.push({ path: rel, sha256 });
 	}
 	const add = await exec(`git add ${files.map(shellQuote).join(" ")}`);
 	if (add.exitCode !== 0) {
@@ -360,7 +426,30 @@ async function seedContract(
 			throw new Error(`anvil: could not commit contract file(s): ${(commit.stderr || commit.stdout).trim()}`);
 		}
 	}
-	return files;
+	return seeded;
+}
+
+/** One line naming a git command that failed, for a guard's "could not judge" note. */
+function gitFailure(what: string, res: ExecResult): string {
+	const firstLine = (res.stderr || res.stdout).trim().split("\n")[0] ?? "";
+	return `${what} failed (exit ${res.exitCode})${firstLine ? `: ${firstLine}` : ""}`;
+}
+
+/** sha256 (hex) of a file's bytes, or null when it is missing or unreadable. */
+async function hashFile(path: string): Promise<string | null> {
+	try {
+		return createHash("sha256")
+			.update(await readFile(path))
+			.digest("hex");
+	} catch {
+		return null;
+	}
+}
+
+/** A full git object name (SHA-1 or SHA-256) from command output, or null. */
+function parseSha(output: string): string | null {
+	const sha = output.trim();
+	return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) ? sha : null;
 }
 
 async function hasLockfile(ws: Workspace): Promise<boolean> {
