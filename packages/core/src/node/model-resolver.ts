@@ -31,15 +31,16 @@ export interface ModelResolverOptions {
  * direct provider access).
  *
  * A new Claude or Astra version does not get an alias on release. It is in the
- * interactive picker first, and the aliases move after a week with no
- * malformed edit calls (Sonnet 5 through the gateway sent `edits: [{}]`). So
- * Sonnet 5.6, Opus 5.6 and GPT-6.3 Astra resolve by id and carry the overlay
- * below, and the aliases stay one version back until that watch ends.
+ * interactive picker first, and the aliases move once its edit calls show no
+ * malformed bodies (Sonnet 5 through the gateway sent `edits: [{}]`). Sonnet
+ * 5.6, Opus 5.6 and GPT-6.3 Astra passed on 2026-12-28 (0 malformed in 120
+ * probe edit calls each). The versions before them still resolve by id and
+ * carry the overlay below.
  */
 export const DEFAULT_MODEL_ALIASES: Record<string, string> = {
 	haiku: "vercel-ai-gateway:anthropic/claude-haiku-5.5",
-	sonnet: "vercel-ai-gateway:anthropic/claude-sonnet-5.5",
-	opus: "vercel-ai-gateway:anthropic/claude-opus-5.5",
+	sonnet: "vercel-ai-gateway:anthropic/claude-sonnet-5.6",
+	opus: "vercel-ai-gateway:anthropic/claude-opus-5.6",
 	fable: "vercel-ai-gateway:anthropic/claude-fable-5.2",
 	luna: "vercel-ai-gateway:openai/gpt-6-luna",
 	// Same rung price as sonnet. Sonnet 5 through the gateway dropped edit tool
@@ -50,7 +51,7 @@ export const DEFAULT_MODEL_ALIASES: Record<string, string> = {
 	// Opt-in strong base (1M+ context, OpenAI's strengths); not the default strong
 	// tier: its cache-read rate is 2x opus's, and cache reads are ~98% of the
 	// strong rung's spend.
-	astra: "vercel-ai-gateway:openai/gpt-6.2-astra",
+	astra: "vercel-ai-gateway:openai/gpt-6.3-astra",
 };
 
 /**
